@@ -199,7 +199,7 @@ class MainWindow(QtWidgets.QMainWindow):
     _prev_image_path: str | None
     _other_data: dict | None
     _zoom_values: dict[str, tuple[_ZoomMode, int]]
-    _brightness_contrast_values: dict[str, tuple[int | None, int | None, int | None]]
+    _brightness_contrast_values: dict[str, tuple[int | None, int | None, int | None, int | None, int | None, int | None]]
     _scroll_values: dict[Qt.Orientation, dict[str, float]]
     _default_state: QtCore.QByteArray
 
@@ -1912,23 +1912,29 @@ class MainWindow(QtWidgets.QMainWindow):
         brightness: int | None
         contrast: int | None
         grayscale: int | None
-        brightness, contrast, grayscale = self._brightness_contrast_values.get(
-            self._image_path, (None, None, None)
+        sharpness: int | None
+        spatial: int | None
+        channel: int | None
+        brightness, contrast, grayscale, sharpness, spatial, channel = self._brightness_contrast_values.get(
+            self._image_path, (None, None, None, None, None, None)
         )
         if is_initial_load:
             if self._config["keep_prev_brightness_contrast"] and self._prev_image_path:
-                brightness, contrast, grayscale = self._brightness_contrast_values.get(
-                    self._prev_image_path, (None, None, None)
+                brightness, contrast, grayscale, sharpness, spatial, channel = self._brightness_contrast_values.get(
+                    self._prev_image_path, (None, None, None, None, None, None)
                 )
-            if brightness is None and contrast is None and grayscale is None:
+            if brightness is None and contrast is None and grayscale is None and sharpness is None and spatial is None and channel is None:
                 return
 
         logger.debug(
             "Opening brightness/contrast dialog with"
-            " brightness={}, contrast={}, grayscale={}",
+            " brightness={}, contrast={}, grayscale={}, sharpness={}, spatial={}, channel={}",
             brightness,
             contrast,
             grayscale,
+            sharpness,
+            spatial,
+            channel,
         )
         assert self._image_data is not None
         dialog = BrightnessContrastDialog(
@@ -1943,6 +1949,17 @@ class MainWindow(QtWidgets.QMainWindow):
             dialog.slider_contrast.setValue(contrast)
         if grayscale is not None:
             dialog.slider_grayscale.setValue(grayscale)
+        if sharpness is not None:
+            dialog.slider_sharpness.setValue(sharpness)
+        if spatial is not None:
+            dialog.checkbox_spatial.setChecked(bool(spatial))
+        if channel is not None:
+            for box, idx in (
+                (dialog.checkbox_channel_r, 1),
+                (dialog.checkbox_channel_g, 2),
+                (dialog.checkbox_channel_b, 3),
+            ):
+                box.setChecked(channel == idx)
 
         if is_initial_load:
             dialog.apply()
@@ -1951,18 +1968,34 @@ class MainWindow(QtWidgets.QMainWindow):
             brightness = dialog.slider_brightness.value()
             contrast = dialog.slider_contrast.value()
             grayscale = dialog.slider_grayscale.value()
+            sharpness = dialog.slider_sharpness.value()
+            spatial = int(dialog.checkbox_spatial.isChecked())
+            if dialog.checkbox_channel_r.isChecked():
+                channel = 1
+            elif dialog.checkbox_channel_g.isChecked():
+                channel = 2
+            elif dialog.checkbox_channel_b.isChecked():
+                channel = 3
+            else:
+                channel = 0
 
         self._brightness_contrast_values[self._image_path] = (
             brightness,
             contrast,
             grayscale,
+            sharpness,
+            spatial,
+            channel,
         )
         logger.debug(
-            "Updated states for {}: brightness={}, contrast={}, grayscale={}",
+            "Updated states for {}: brightness={}, contrast={}, grayscale={}, sharpness={}, spatial={}, channel={}",
             self._image_path,
             brightness,
             contrast,
             grayscale,
+            sharpness,
+            spatial,
+            channel,
         )
 
     def toggle_shape_visibility(self, value: bool | None) -> None:
