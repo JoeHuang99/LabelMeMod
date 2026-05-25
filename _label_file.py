@@ -450,14 +450,14 @@ def read_yolo_label_file(
     image_height: int,
 ) -> LabelData:
     class_names: list[str] = []
-    if Path(map_path).exists():
-        with open(map_path, encoding="utf-8") as f:
-            class_names = [ln.strip() for ln in f if ln.strip()]
-    else:
-        logger.warning("map.txt not found: {!r}, using numeric class ids", map_path)
-
     shapes: list[ShapeDict] = []
     try:
+        if Path(map_path).exists():
+            with open(map_path, encoding="utf-8") as f:
+                class_names = [ln.strip() for ln in f if ln.strip()]
+        else:
+            logger.warning("map.txt not found: {!r}, using numeric class ids", map_path)
+
         with open(txt_path, encoding="utf-8") as f:
             for lineno, raw in enumerate(f, 1):
                 line = raw.strip()
@@ -470,15 +470,22 @@ def read_yolo_label_file(
                         lineno, len(parts),
                     )
                     continue
-                class_id = int(parts[0])
-                xc, yc, w, h = (
-                    float(parts[1]), float(parts[2]),
-                    float(parts[3]), float(parts[4]),
-                )
+                try:
+                    class_id = int(parts[0])
+                    xc, yc, w, h = (
+                        float(parts[1]), float(parts[2]),
+                        float(parts[3]), float(parts[4]),
+                    )
+                except ValueError:
+                    logger.warning(
+                        "YOLO line {}: non-numeric field, skipping: {!r}",
+                        lineno, line,
+                    )
+                    continue
                 if class_names:
-                    if class_id >= len(class_names):
+                    if class_id < 0 or class_id >= len(class_names):
                         logger.error(
-                            "YOLO line {}: class_id {} >= {} (map.txt entries), skipping",
+                            "YOLO line {}: class_id {} out of range [0, {}), skipping",
                             lineno, class_id, len(class_names),
                         )
                         continue
@@ -525,14 +532,14 @@ def write_yolo_label_file(
     for shape in shapes:
         if shape.get("shape_type") != "rectangle":
             logger.warning(
-                "YOLO write: skipping non-rectangle shape (label=%r, shape_type=%r)",
+                "YOLO write: skipping non-rectangle shape (label={!r}, shape_type={!r})",
                 shape.get("label"), shape.get("shape_type"),
             )
             continue
         label: str = shape.get("label", "")
         if label not in label_index:
             logger.error(
-                "YOLO write: label %r not in label_names, skipping", label
+                "YOLO write: label {!r} not in label_names, skipping", label
             )
             continue
         class_id = label_index[label]
@@ -549,6 +556,7 @@ def write_yolo_label_file(
     try:
         with open(txt_path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + ("\n" if lines else ""))
+        # map.txt always reflects the current label list, even if no shapes are written
         with open(map_path, "w", encoding="utf-8") as f:
             f.write("\n".join(label_names) + "\n")
     except OSError as e:

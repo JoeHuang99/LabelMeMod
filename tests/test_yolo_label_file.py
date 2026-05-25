@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -173,3 +172,47 @@ def test_write_yolo_skips_unknown_label(tmp_path: Path) -> None:
     )
 
     assert txt_path.read_text(encoding="utf-8").strip() == ""
+
+
+def test_read_yolo_malformed_line_skipped(tmp_path: Path) -> None:
+    """非數字欄位的行應被略過，前後合法行仍正常解析。"""
+    (tmp_path / "map.txt").write_text("good\nbad\n", encoding="utf-8")
+    ann_txt = tmp_path / "img.txt"
+    ann_txt.write_text(
+        "0 0.5 0.5 0.1 0.1\n"        # valid — "good"
+        "abc 0.5 0.5 0.1 0.1\n"      # malformed class_id — must be skipped
+        "1 0.2 0.2 0.1 0.1\n",       # valid — "bad"
+        encoding="utf-8",
+    )
+
+    result = read_yolo_label_file(
+        txt_path=str(ann_txt),
+        map_path=str(tmp_path / "map.txt"),
+        image_width=100,
+        image_height=100,
+    )
+
+    assert len(result.shapes) == 2
+    assert result.shapes[0]["label"] == "good"
+    assert result.shapes[1]["label"] == "bad"
+
+
+def test_read_yolo_negative_class_id_skipped(tmp_path: Path) -> None:
+    """class_id 為負數時應被略過，不應以 Python 負索引取 class_names 末尾元素。"""
+    (tmp_path / "map.txt").write_text("good\nbad\n", encoding="utf-8")
+    ann_txt = tmp_path / "img.txt"
+    ann_txt.write_text(
+        "0 0.5 0.5 0.1 0.1\n"       # valid — "good"
+        "-1 0.3 0.3 0.1 0.1\n",     # negative class_id — must be skipped
+        encoding="utf-8",
+    )
+
+    result = read_yolo_label_file(
+        txt_path=str(ann_txt),
+        map_path=str(tmp_path / "map.txt"),
+        image_width=100,
+        image_height=100,
+    )
+
+    assert len(result.shapes) == 1
+    assert result.shapes[0]["label"] == "good"
