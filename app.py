@@ -2075,18 +2075,22 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
         t0_load_file = time.time()
-        label_path: str = _resolve_label_path(
-            image_or_label_path=image_or_label_path,
-            output_dir=self._output_dir,
-        )
         label_data: LabelData | None = None
-        if QtCore.QFile.exists(label_path):
-            label_data = self._open_label_file_into_state(label_path=label_path)
-            if label_data is None:
-                return
-        else:
+        if self._annotation_format == "yolo":
             if not self._open_image_into_state(image_path=image_or_label_path):
                 return
+        else:
+            label_path: str = _resolve_label_path(
+                image_or_label_path=image_or_label_path,
+                output_dir=self._output_dir,
+            )
+            if QtCore.QFile.exists(label_path):
+                label_data = self._open_label_file_into_state(label_path=label_path)
+                if label_data is None:
+                    return
+            else:
+                if not self._open_image_into_state(image_path=image_or_label_path):
+                    return
         assert self._image_data is not None
         t0 = time.time()
         image = QtGui.QImage.fromData(self._image_data)
@@ -2105,6 +2109,22 @@ class MainWindow(QtWidgets.QMainWindow):
             )
             return
         self._image = image
+        if self._annotation_format == "yolo":
+            txt_path, map_path = self._resolve_yolo_paths(image_or_label_path)
+            if Path(txt_path).exists():
+                try:
+                    label_data = read_yolo_label_file(
+                        txt_path=txt_path,
+                        map_path=map_path,
+                        image_width=image.width(),
+                        image_height=image.height(),
+                    )
+                    self._label_file_path = txt_path
+                except LabelFileError as e:
+                    self._show_file_open_error(
+                        path=txt_path, file_kind="label", exc=e
+                    )
+                    return
         t0 = time.time()
         self._canvas_widgets.canvas.load_pixmap(QtGui.QPixmap.fromImage(image))
         logger.debug("Loaded pixmap in {:.0f}ms", (time.time() - t0) * 1000)
