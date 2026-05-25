@@ -42,7 +42,9 @@ from labelme._label_file import ShapeDict
 from labelme._label_file import is_label_file_path
 from labelme._label_file import read_image_file
 from labelme._label_file import read_label_file
+from labelme._label_file import read_yolo_label_file
 from labelme._label_file import write_label_file
+from labelme._label_file import write_yolo_label_file
 from labelme._shape import Shape
 from labelme._shape_clipboard import ShapeClipboard
 from labelme.config import load_config
@@ -163,6 +165,7 @@ class _Actions(NamedTuple):
     on_shapes_present: tuple[QtWidgets.QAction, ...]
     context_menu: tuple[QtWidgets.QAction, ...]
     edit_menu: tuple[QtWidgets.QAction | None, ...]
+    toggle_yolo_format: QtWidgets.QAction
 
 
 class _Menus(NamedTuple):
@@ -235,6 +238,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # Set point size from config file
         Shape.point_size = self._config["shape"]["point_size"]
+
+        self._annotation_format: Literal["json", "yolo"] = "json"
 
         self._shape_clipboard = ShapeClipboard(self)
 
@@ -758,6 +763,14 @@ class MainWindow(QtWidgets.QMainWindow):
             None,
             keep_prev_action,
         )
+        toggle_yolo_format = action(
+            text=self.tr("YOLO\n"),
+            slot=self._toggle_annotation_format,
+            tip=self.tr("Toggle between JSON and YOLO annotation format"),
+            checkable=True,
+            checked=False,
+        )
+
         return _Actions(
             about=about,
             save=save,
@@ -811,6 +824,7 @@ class MainWindow(QtWidgets.QMainWindow):
             on_shapes_present=on_shapes_present,
             context_menu=context_menu,
             edit_menu=edit_menu,
+            toggle_yolo_format=toggle_yolo_format,
         )
 
     def _setup_menus(self) -> _Menus:
@@ -936,6 +950,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     self._actions.open_prev_img,
                     self._actions.open_next_img,
                     self._actions.save,
+                    self._actions.toggle_yolo_format,
                     self._actions.delete_file,
                     None,
                     self._actions.edit_mode,
@@ -2290,6 +2305,19 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.image_list.index(current_image_path)
             )
             self._docks.file_list.repaint()
+
+    def _resolve_yolo_paths(self, image_path: str) -> tuple[str, str]:
+        img = Path(image_path)
+        parent = self._output_dir if self._output_dir is not None else img.parent
+        return str(parent / f"{img.stem}.txt"), str(parent / "map.txt")
+
+    def _toggle_annotation_format(self, checked: bool) -> None:
+        if not self._can_continue():
+            self._actions.toggle_yolo_format.setChecked(not checked)
+            return
+        self._annotation_format = "yolo" if checked else "json"
+        if self._image_path is not None:
+            self._load_file(self._image_path)
 
     def _save_label_file(self, *, save_as: bool = False) -> None:
         assert not self._image.isNull(), "cannot save empty image"
