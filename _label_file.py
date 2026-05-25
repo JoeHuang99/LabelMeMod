@@ -441,3 +441,115 @@ def _normalize_to_uint8(arr: NDArray) -> NDArray[np.uint8]:
         return np.zeros(arr.shape, dtype=np.uint8)
     normalized = (arr - min_val) / (max_val - min_val) * 255
     return np.clip(normalized, 0, 255).astype(np.uint8)
+
+
+def read_yolo_label_file(
+    txt_path: str,
+    map_path: str,
+    image_width: int,
+    image_height: int,
+) -> LabelData:
+    class_names: list[str] = []
+    if Path(map_path).exists():
+        with open(map_path, encoding="utf-8") as f:
+            class_names = [ln.strip() for ln in f if ln.strip()]
+    else:
+        logger.warning("map.txt not found: {!r}, using numeric class ids", map_path)
+
+    shapes: list[ShapeDict] = []
+    try:
+        with open(txt_path, encoding="utf-8") as f:
+            for lineno, raw in enumerate(f, 1):
+                line = raw.strip()
+                if not line:
+                    continue
+                parts = line.split()
+                if len(parts) != 5:
+                    logger.warning(
+                        "YOLO line {}: expected 5 fields, got {}, skipping",
+                        lineno, len(parts),
+                    )
+                    continue
+                class_id = int(parts[0])
+                xc, yc, w, h = (
+                    float(parts[1]), float(parts[2]),
+                    float(parts[3]), float(parts[4]),
+                )
+                if class_names:
+                    if class_id >= len(class_names):
+                        logger.error(
+                            "YOLO line {}: class_id {} >= {} (map.txt entries), skipping",
+                            lineno, class_id, len(class_names),
+                        )
+                        continue
+                    label = class_names[class_id]
+                else:
+                    label = str(class_id)
+                x1 = (xc - w / 2) * image_width
+                y1 = (yc - h / 2) * image_height
+                x2 = (xc + w / 2) * image_width
+                y2 = (yc + h / 2) * image_height
+                shapes.append(
+                    ShapeDict(
+                        label=label,
+                        points=[[x1, y1], [x2, y2]],
+                        shape_type="rectangle",
+                        flags={},
+                        description="",
+                        group_id=None,
+                        mask=None,
+                        other_data={},
+                    )
+                )
+    except OSError as e:
+        raise LabelFileReadError(f"failed to load {txt_path!r}: {e}") from e
+    return LabelData(
+        image_path="",
+        image_data=b"",
+        shapes=shapes,
+        flags={},
+        other_data={},
+    )
+
+
+def write_yolo_label_file(
+    txt_path: str,
+    map_path: str,
+    shapes: list[dict[str, Any]],
+    image_width: int,
+    image_height: int,
+    label_names: list[str],
+) -> None:
+    label_index: dict[str, int] = {name: i for i, name in enumerate(label_names)}
+    lines: list[str] = []
+    for shape in shapes:
+        if shape.get("shape_type") != "rectangle":
+            logger.warning(
+                "YOLO write: skipping non-rectangle shape (label=%r, shape_type=%r)",
+                shape.get("label"), shape.get("shape_type"),
+            )
+            continue
+        label: str = shape.get("label", "")
+        if label not in label_index:
+            logger.error(
+                "YOLO write: label %r not in label_names, skipping", label
+            )
+            continue
+        class_id = label_index[label]
+        pts = shape["points"]
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        x1, x2 = min(xs), max(xs)
+        y1, y2 = min(ys), max(ys)
+        xc = (x1 + x2) / 2 / image_width
+        yc = (y1 + y2) / 2 / image_height
+        w = (x2 - x1) / image_width
+        h = (y2 - y1) / image_height
+        lines.append(f"{class_id} {xc:.6f} {yc:.6f} {w:.6f} {h:.6f}")
+    try:
+        with open(txt_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + ("\n" if lines else ""))
+        with open(map_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(label_names) + "\n")
+    except OSError as e:
+        raise LabelFileWriteError(f"failed to write {txt_path!r}: {e}") from e
