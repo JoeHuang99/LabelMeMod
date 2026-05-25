@@ -1711,10 +1711,12 @@ class MainWindow(QtWidgets.QMainWindow):
             items = self._docks.file_list.findItems(
                 self._image_path, Qt.MatchExactly
             )
-            if items:
+            if len(items) > 0:
+                if len(items) != 1:
+                    raise RuntimeError("There are duplicate files.")
                 items[0].setCheckState(Qt.Checked)
             return True
-        except LabelFileError as e:
+        except (LabelFileError, OSError, RuntimeError) as e:
             self.show_error_message(
                 self.tr("Error saving label data"), self.tr("<b>%s</b>") % e
             )
