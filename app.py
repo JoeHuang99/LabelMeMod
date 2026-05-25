@@ -2313,7 +2313,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _toggle_annotation_format(self, checked: bool) -> None:
         if not self._can_continue():
+            self._actions.toggle_yolo_format.blockSignals(True)
             self._actions.toggle_yolo_format.setChecked(not checked)
+            self._actions.toggle_yolo_format.blockSignals(False)
             return
         self._annotation_format = "yolo" if checked else "json"
         if self._image_path is not None:
