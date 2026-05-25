@@ -1685,6 +1685,41 @@ class MainWindow(QtWidgets.QMainWindow):
             item.setCheckState(Qt.Checked if flag else Qt.Unchecked)
             widget.addItem(item)
 
+    def _save_yolo_labels(self) -> bool:
+        assert self._image_path is not None
+        shapes = [
+            _shape_to_dict(s)
+            for item in self._docks.label_list
+            if (s := item.shape()) is not None
+        ]
+        txt_path, map_path = self._resolve_yolo_paths(self._image_path)
+        label_names: list[str] = [
+            self._docks.unique_label_list.item(i).data(Qt.UserRole)
+            for i in range(self._docks.unique_label_list.count())
+        ]
+        try:
+            Path(txt_path).parent.mkdir(parents=True, exist_ok=True)
+            write_yolo_label_file(
+                txt_path=txt_path,
+                map_path=map_path,
+                shapes=shapes,
+                image_width=self._image.width(),
+                image_height=self._image.height(),
+                label_names=label_names,
+            )
+            self._label_file_path = txt_path
+            items = self._docks.file_list.findItems(
+                self._image_path, Qt.MatchExactly
+            )
+            if items:
+                items[0].setCheckState(Qt.Checked)
+            return True
+        except LabelFileError as e:
+            self.show_error_message(
+                self.tr("Error saving label data"), self.tr("<b>%s</b>") % e
+            )
+            return False
+
     def save_labels(self, label_path: str) -> bool:
         shapes = [
             _shape_to_dict(s)
@@ -2343,6 +2378,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _save_label_file(self, *, save_as: bool = False) -> None:
         assert not self._image.isNull(), "cannot save empty image"
+
+        if self._annotation_format == "yolo":
+            if self._save_yolo_labels():
+                self.mark_clean()
+            return
 
         label_path: str | None = None
         if not save_as and self._label_file_path is not None:
