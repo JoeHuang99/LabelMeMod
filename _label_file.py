@@ -445,19 +445,11 @@ def _normalize_to_uint8(arr: NDArray) -> NDArray[np.uint8]:
 
 def read_yolo_label_file(
     txt_path: str,
-    map_path: str,
     image_width: int,
     image_height: int,
 ) -> LabelData:
-    class_names: list[str] = []
     shapes: list[ShapeDict] = []
     try:
-        if Path(map_path).exists():
-            with open(map_path, encoding="utf-8") as f:
-                class_names = [ln.strip() for ln in f if ln.strip()]
-        else:
-            logger.warning("map.txt not found: {!r}, using numeric class ids", map_path)
-
         with open(txt_path, encoding="utf-8") as f:
             for lineno, raw in enumerate(f, 1):
                 line = raw.strip()
@@ -482,16 +474,7 @@ def read_yolo_label_file(
                         lineno, line,
                     )
                     continue
-                if class_names:
-                    if class_id < 0 or class_id >= len(class_names):
-                        logger.error(
-                            "YOLO line {}: class_id {} out of range [0, {}), skipping",
-                            lineno, class_id, len(class_names),
-                        )
-                        continue
-                    label = class_names[class_id]
-                else:
-                    label = str(class_id)
+                label = str(class_id)
                 x1 = (xc - w / 2) * image_width
                 y1 = (yc - h / 2) * image_height
                 x2 = (xc + w / 2) * image_width
@@ -521,7 +504,6 @@ def read_yolo_label_file(
 
 def write_yolo_label_file(
     txt_path: str,
-    map_path: str,
     shapes: list[dict[str, Any]],
     image_width: int,
     image_height: int,
@@ -556,8 +538,5 @@ def write_yolo_label_file(
     try:
         with open(txt_path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + ("\n" if lines else ""))
-        # map.txt always reflects the current label list, even if no shapes are written
-        with open(map_path, "w", encoding="utf-8") as f:
-            f.write("\n".join(label_names) + "\n")
     except OSError as e:
         raise LabelFileWriteError(f"failed to write {txt_path!r}: {e}") from e

@@ -165,7 +165,6 @@ class _Actions(NamedTuple):
     on_shapes_present: tuple[QtWidgets.QAction, ...]
     context_menu: tuple[QtWidgets.QAction, ...]
     edit_menu: tuple[QtWidgets.QAction | None, ...]
-    toggle_yolo_format: QtWidgets.QAction
 
 
 class _Menus(NamedTuple):
@@ -240,6 +239,9 @@ class MainWindow(QtWidgets.QMainWindow):
         Shape.point_size = self._config["shape"]["point_size"]
 
         self._annotation_format: Literal["json", "yolo"] = "json"
+        self._format_combo = QtWidgets.QComboBox()
+        self._format_combo.addItems(["JSON", "YOLO"])
+        self._format_combo.currentIndexChanged.connect(self._toggle_annotation_format)
 
         self._shape_clipboard = ShapeClipboard(self)
 
@@ -763,14 +765,6 @@ class MainWindow(QtWidgets.QMainWindow):
             None,
             keep_prev_action,
         )
-        toggle_yolo_format = action(
-            text=self.tr("YOLO\n"),
-            slot=self._toggle_annotation_format,
-            tip=self.tr("Toggle between JSON and YOLO annotation format"),
-            checkable=True,
-            checked=False,
-        )
-
         return _Actions(
             about=about,
             save=save,
@@ -824,7 +818,6 @@ class MainWindow(QtWidgets.QMainWindow):
             on_shapes_present=on_shapes_present,
             context_menu=context_menu,
             edit_menu=edit_menu,
-            toggle_yolo_format=toggle_yolo_format,
         )
 
     def _setup_menus(self) -> _Menus:
@@ -940,6 +933,9 @@ class MainWindow(QtWidgets.QMainWindow):
         ai_prompt_action = QtWidgets.QWidgetAction(self)
         ai_prompt_action.setDefaultWidget(self._ai_text)
 
+        self._format_combo_action = QtWidgets.QWidgetAction(self)
+        self._format_combo_action.setDefaultWidget(self._format_combo)
+
         self.addToolBar(
             Qt.TopToolBarArea,
             ToolBar(
@@ -950,7 +946,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     self._actions.open_prev_img,
                     self._actions.open_next_img,
                     self._actions.save,
-                    self._actions.toggle_yolo_format,
+                    self._format_combo_action,
                     self._actions.delete_file,
                     None,
                     self._actions.edit_mode,
@@ -1692,7 +1688,7 @@ class MainWindow(QtWidgets.QMainWindow):
             for item in self._docks.label_list
             if (s := item.shape()) is not None
         ]
-        txt_path, map_path = self._resolve_yolo_paths(self._image_path)
+        txt_path = self._resolve_yolo_paths(self._image_path)
         label_names: list[str] = [
             self._docks.unique_label_list.item(i).data(Qt.UserRole)
             for i in range(self._docks.unique_label_list.count())
@@ -1701,7 +1697,6 @@ class MainWindow(QtWidgets.QMainWindow):
             Path(txt_path).parent.mkdir(parents=True, exist_ok=True)
             write_yolo_label_file(
                 txt_path=txt_path,
-                map_path=map_path,
                 shapes=shapes,
                 image_width=self._image.width(),
                 image_height=self._image.height(),
@@ -2147,12 +2142,11 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._image = image
         if self._annotation_format == "yolo":
-            txt_path, map_path = self._resolve_yolo_paths(image_or_label_path)
+            txt_path = self._resolve_yolo_paths(image_or_label_path)
             if Path(txt_path).exists():
                 try:
                     label_data = read_yolo_label_file(
                         txt_path=txt_path,
-                        map_path=map_path,
                         image_width=image.width(),
                         image_height=image.height(),
                     )
@@ -2363,18 +2357,21 @@ class MainWindow(QtWidgets.QMainWindow):
             )
             self._docks.file_list.repaint()
 
-    def _resolve_yolo_paths(self, image_path: str) -> tuple[str, str]:
+    def _resolve_yolo_paths(self, image_path: str) -> str:
         img = Path(image_path)
         parent = self._output_dir if self._output_dir is not None else img.parent
-        return str(parent / f"{img.stem}.txt"), str(parent / "map.txt")
+        return str(parent / f"{img.stem}.txt")
 
-    def _toggle_annotation_format(self, checked: bool) -> None:
-        if not self._can_continue():
-            self._actions.toggle_yolo_format.blockSignals(True)
-            self._actions.toggle_yolo_format.setChecked(not checked)
-            self._actions.toggle_yolo_format.blockSignals(False)
+    def _toggle_annotation_format(self, index: int) -> None:
+        new_format: Literal["json", "yolo"] = "yolo" if index == 1 else "json"
+        if new_format == self._annotation_format:
             return
-        self._annotation_format = "yolo" if checked else "json"
+        if not self._can_continue():
+            self._format_combo.blockSignals(True)
+            self._format_combo.setCurrentIndex(0 if self._annotation_format == "json" else 1)
+            self._format_combo.blockSignals(False)
+            return
+        self._annotation_format = new_format
         if self._image_path is not None:
             self._load_file(self._image_path)
 
